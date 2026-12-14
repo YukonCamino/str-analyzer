@@ -1513,6 +1513,94 @@ function applyRemoved(){
 var _refreshFavs2=refreshFavs;
 refreshFavs=function(){ _refreshFavs2(); applyRemoved(); };
 refreshFavs();
+// ---- MARK AS SOLD ----------------------------------------------------------
+// A Sold button beside Remove takes the house off every tab and puts it on
+// the Sold tab. There the same button reads Not sold and puts it back.
+// Shared through picks.json like Favorites, To View and Removed.
+var SOLD_KEY='strSold';
+var sold;
+try { sold=JSON.parse(localStorage.getItem(SOLD_KEY)); } catch(e) { sold=null; }
+if(!Array.isArray(sold)) sold=[];
+function saveSold(){ try{ localStorage.setItem(SOLD_KEY, JSON.stringify(sold)); }catch(e){} }
+function toggleSold(btn){
+  var card=btn.closest('.property-card'); if(!card) return;
+  var addr=card.dataset.addr; if(!addr) return;
+  var i=sold.indexOf(addr);
+  if(i>=0) sold.splice(i,1);
+  else {
+    sold.push(addr);
+    // a sold house is not also a removed one
+    var r=removed.indexOf(addr); if(r>=0){ removed.splice(r,1); saveRemoved(); }
+  }
+  saveSold(); refreshFavs();
+}
+(function soldStyle(){
+  var st=document.createElement('style');
+  st.textContent='.card-acts{position:absolute;top:10px;right:52px;display:flex;gap:6px;z-index:2}'
+    +'.card-acts .rm-btn{position:static}'
+    +'.sold-btn{height:34px;padding:0 11px;border-radius:999px;border:none;background:rgba(0,0,0,0.55);color:#fff;font:600 0.78rem Inter,sans-serif;cursor:pointer;backdrop-filter:blur(6px)}'
+    +'.sold-btn:hover{background:#b45309}.sold-btn.active{background:#16a34a}.sold-btn.active:hover{background:#15803d}';
+  document.head.appendChild(st);
+})();
+function applySold(){
+  var tab=document.getElementById('tab-sold');
+  var grid=tab && tab.querySelector('.cards-grid'); if(!grid) return;
+  grid.querySelectorAll('.sold-clone').forEach(function(el){ el.remove(); });
+  // Houses already on the Sold tab when the page was built keep no button.
+  var builtSold={};
+  grid.querySelectorAll('.property-card').forEach(function(c){ builtSold[c.dataset.addr]=true; });
+  document.querySelectorAll('.property-card').forEach(function(c){
+    if(c.closest('#tab-sold')) return;
+    var img=c.querySelector('.card-image'); if(!img) return;
+    var acts=img.querySelector('.card-acts');
+    if(!acts){ acts=document.createElement('div'); acts.className='card-acts'; img.appendChild(acts); }
+    var rm=img.querySelector('.rm-btn'); if(rm && rm.parentNode!==acts) acts.appendChild(rm);
+    if(!acts.querySelector('.sold-btn')){
+      var b=document.createElement('button');
+      b.type='button'; b.className='sold-btn'; b.setAttribute('onclick','toggleSold(this)');
+      acts.insertBefore(b, acts.firstChild);
+    }
+  });
+  var cloned={};
+  var cards=Array.prototype.slice.call(document.querySelectorAll('.tab-content:not(#tab-sold):not(#tab-removed):not(#tab-view):not(#tab-top5):not(#tab-only) .property-card'))
+    .concat(Array.prototype.slice.call(document.querySelectorAll('#tab-top5 .property-card, #tab-only .property-card, #tab-view .property-card, #tab-removed .property-card')));
+  cards.forEach(function(c){
+    var addr=c.dataset.addr;
+    var on=sold.indexOf(addr)>=0;
+    if(on && !cloned[addr] && !builtSold[addr]){
+      var clone=c.cloneNode(true);
+      clone.classList.remove('fav-clone','view-clone','rm-clone'); clone.classList.add('sold-clone');
+      clone.removeAttribute('data-rm-hidden'); clone.removeAttribute('data-sold-hidden');
+      clone.style.display='';
+      grid.insertBefore(clone, grid.firstChild);
+      cloned[addr]=true;
+    }
+    if(on){ c.style.display='none'; c.setAttribute('data-sold-hidden','1'); }
+    else if(c.getAttribute('data-sold-hidden')){ c.removeAttribute('data-sold-hidden'); if(!c.getAttribute('data-rm-hidden')) c.style.display=''; }
+  });
+  document.querySelectorAll('.property-card').forEach(function(c){
+    var on=sold.indexOf(c.dataset.addr)>=0;
+    var b=c.querySelector('.sold-btn');
+    if(b){ b.classList.toggle('active', on); b.textContent=on?'↩ Not sold':'🏷️ Sold'; b.title=on?'Put this house back on its tabs':'Mark this house as sold and move it to the Sold tab'; }
+  });
+  document.querySelectorAll('.tab-content').forEach(function(t){
+    var cnt=t.querySelector('.prop-count');
+    if(!cnt||!t.querySelector('.cards-grid')) return;
+    var n=0; t.querySelectorAll('.cards-grid .property-card').forEach(function(c){ if(c.style.display!=='none') n++; });
+    cnt.textContent=n+' properties';
+  });
+  var rg=document.querySelector('#tab-removed .cards-grid'), rb=document.getElementById('btn-removed');
+  if(rg && rb){ var rn=0; rg.querySelectorAll('.property-card').forEach(function(c){ if(c.style.display!=='none') rn++; }); rb.textContent='🗑️ Removed'+(rn?' ('+rn+')':''); }
+  var vb=document.getElementById('btn-view'), vg=document.querySelector('#tab-view .cards-grid');
+  if(vb && vg){ var vn=0; vg.querySelectorAll('.property-card').forEach(function(c){ if(c.style.display!=='none') vn++; }); vb.textContent='👀 To View'+(vn?' ('+vn+')':''); }
+  grid.querySelectorAll('.sold-clone').forEach(recalcCardEl);
+  sortTab('sold');
+  if(currentTab) updateTabMap(currentTab);
+  scheduleEqualize();
+}
+var _refreshFavsSold=refreshFavs;
+refreshFavs=function(){ _refreshFavsSold(); applySold(); };
+refreshFavs();
 // ---- FAVORITES AND TO VIEW, SHARED --------------------------------------
 // Both lists are published in picks.json beside this page, so anyone who
 // opens the site sees the same houses marked. Reading it needs nothing.
@@ -1540,14 +1628,14 @@ function readPending(){
   try { var p=JSON.parse(localStorage.getItem(PENDING_KEY)); return (p && Array.isArray(p.favs) && Array.isArray(p.toView)) ? p : null; } catch(e) { return null; }
 }
 function usePicks(p){
-  favs=(p.favs||[]).slice(); toView=(p.toView||[]).slice(); removed=(p.removed||[]).slice();
-  saveFavs(); saveToView(); saveRemoved(); refreshFavs();
+  favs=(p.favs||[]).slice(); toView=(p.toView||[]).slice(); removed=(p.removed||[]).slice(); sold=(p.sold||[]).slice();
+  saveFavs(); saveToView(); saveRemoved(); saveSold(); refreshFavs();
 }
 function sendPicks(p){
   document.dispatchEvent(new CustomEvent('str-picks-save', { detail: JSON.stringify(p) }));
 }
 function queuePicksSave(){
-  var p={ favs:favs.slice(), toView:toView.slice(), removed:removed.slice(), updatedAt:new Date().toISOString() };
+  var p={ favs:favs.slice(), toView:toView.slice(), removed:removed.slice(), sold:sold.slice(), updatedAt:new Date().toISOString() };
   // kept here too, so a reload before the site has rebuilt still shows it
   try { localStorage.setItem(PENDING_KEY, JSON.stringify(p)); } catch(e) {}
   clearTimeout(picksTimer);
@@ -1568,6 +1656,8 @@ var _toggleToView0=toggleToView;
 toggleToView=function(btn){ if(!canChangePicks()) return; _toggleToView0(btn); if(scoutState()==='ready') queuePicksSave(); };
 var _toggleRemoved0=toggleRemoved;
 toggleRemoved=function(btn){ if(!canChangePicks()) return; _toggleRemoved0(btn); if(scoutState()==='ready') queuePicksSave(); };
+var _toggleSold0=toggleSold;
+toggleSold=function(btn){ if(!canChangePicks()) return; _toggleSold0(btn); if(scoutState()==='ready') queuePicksSave(); };
 document.addEventListener('str-picks-saved', function(e){
   var r; try { r=JSON.parse(e.detail); } catch(err) { r=null; }
   if(r && r.ok){ picksShared=true; picksMissing=false; picksToast(r.skipped ? 'Already saved.' : 'Saved. Everyone sees it in about a minute.'); }
@@ -1581,7 +1671,7 @@ function picksEditorReady(){
   if(scoutState()!=='ready') return;
   var pend=readPending();
   if(picksMissing){
-    if(favs.length || toView.length || removed.length) sendPicks({ favs:favs.slice(), toView:toView.slice(), removed:removed.slice(), updatedAt:new Date().toISOString() });
+    if(favs.length || toView.length || removed.length || sold.length) sendPicks({ favs:favs.slice(), toView:toView.slice(), removed:removed.slice(), sold:sold.slice(), updatedAt:new Date().toISOString() });
   } else if(picksShared && pend && pend._newer){ sendPicks(pend); }
 }
 document.addEventListener('str-scout-ready', picksEditorReady);
@@ -1598,7 +1688,7 @@ document.addEventListener('str-scout-ready', picksEditorReady);
     // A change made here after the published file was written wins until
     // the site catches up; otherwise the published file is the truth.
     if(pend && scoutState() && Date.parse(pend.updatedAt) > Date.parse(file.updatedAt||0)
-       && JSON.stringify([pend.favs,pend.toView,pend.removed||[]]) !== JSON.stringify([file.favs,file.toView,file.removed||[]])){
+       && JSON.stringify([pend.favs,pend.toView,pend.removed||[],pend.sold||[]]) !== JSON.stringify([file.favs,file.toView,file.removed||[],file.sold||[]])){
       pend._newer=true;
       try { localStorage.setItem(PENDING_KEY, JSON.stringify(pend)); } catch(e) {}
       usePicks(pend);
@@ -1626,6 +1716,7 @@ function buildTop5(){
     t.querySelectorAll('.cards-grid .property-card').forEach(function(c){
       var addr=c.dataset.addr; if(!addr) return;
       if(typeof removed!=='undefined' && removed.indexOf(addr)>=0) return;
+      if(typeof sold!=='undefined' && sold.indexOf(addr)>=0) return;
       var v=sortVals(c).coc;
       if(v==null || isNaN(v) || v<=0) return;
       if(!best[addr] || best[addr].v<v) best[addr]={c:c,v:v};
