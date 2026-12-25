@@ -4970,6 +4970,47 @@ function flipSort(tid,btn){
 var _refreshFavs0=refreshFavs;
 refreshFavs=function(){ _refreshFavs0(); sortTab('only'); };
 loadPriceCuts();
+// ---- ZILLOW PRICES FROM THE DAILY CHECK --------------------------------------
+// STR Scout re-reads every house on Zillow once a day and saves what it finds
+// in prices.json beside this page. Each card takes its latest Zillow price
+// from there, so price cuts (and rises) show without anyone editing the card.
+// A cut shows the old price crossed out. The day's check wins over a price
+// typed in by hand on this browser.
+var zillowPrices={};
+function fmtDay(iso){
+  var d=new Date(String(iso).length<=10 ? iso+'T12:00:00' : iso);
+  return isNaN(d) ? '' : d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
+}
+function applyZillowPrices(){
+  document.querySelectorAll('.property-card').forEach(function(card){
+    var e=zillowPrices[card.dataset.addr]; if(!e || !(e.price>0)) return;
+    var p0=parseFloat(card.dataset.price)||0;
+    if(e.price===p0) delete card.dataset.curPrice; else card.dataset.curPrice=String(e.price);
+    renderBadge(card);
+    var badge=card.querySelector('.price-badge');
+    if(badge){
+      var t='Zillow price checked '+fmtDay(e.checked);
+      if(e.prev && e.changed) t+='. Was $'+Number(e.prev).toLocaleString()+' until '+fmtDay(e.changed);
+      badge.title=t+'. Click to type a different price.';
+    }
+    if(window.STRMath) recalcCardEl(card);
+  });
+  if(window.STRMath){
+    if(typeof buildTop5==='function') buildTop5();
+    if(typeof sortAllTabs==='function') sortAllTabs();
+  }
+}
+(function loadZillowPrices(){
+  if(!window.fetch || location.protocol==='file:') return;
+  fetch('prices.json?t='+Date.now(), { cache:'no-store' }).then(function(r){ return r.ok ? r.json() : null; })
+  .then(function(file){
+    if(!file || !file.listings) return;
+    Object.keys(file.listings).forEach(function(k){
+      var e=file.listings[k]; if(e && e.addr && e.price>0) zillowPrices[e.addr]=e;
+    });
+    applyZillowPrices();
+  }).catch(function(){});
+})();
 refreshFavs();
 showTab('top5');
 // ---- TO VIEW -------------------------------------------------------------
